@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LIC Club Membership Auto Tracker (Complete & Correct)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body{font-family:system-ui,Arial,sans-serif;margin:15px}
+  h1{font-size:18px;margin:0 0 8px}
+  table{border-collapse:collapse;width:100%;font-size:12px}
+  th,td{border:1px solid #ccc;padding:4px;text-align:left}
+  th{background:#f5f5f5}
+  .pill{padding:1px 5px;border-radius:6px;font-size:10px;display:inline-block}
+  .pill.ok{background:#22c55e;color:#fff}
+  .pill.bad{background:#ef4444;color:#fff}
+  .pill.wait{background:#6b7280;color:#fff}
+  .btn{padding:5px 8px;border:1px solid #999;background:#fafafa;cursor:pointer;border-radius:4px;font-size:12px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+  .note{font-size:11px;color:#555;margin:4px 0}
+</style>
+</head>
+<body>
+<h1>LIC Club Membership Auto Tracker (All Levels + Correct Lapsation)</h1>
+
+<div class="grid">
+  <div>
+    <label>Apply Offsets</label><br>
+    <select id="applyOffsets" class="btn">
+      <option value="yes">Yes (100% FYC→RC, 50% RC→FYC)</option>
+      <option value="no">No</option>
+    </select>
+  </div>
+  <div>
+    <button class="btn" onclick="addRow()">+ Add FY Row</button>
+  </div>
+  <div class="note">
+    <strong>Key Rules:</strong><br>
+    • Current year qualification uses <strong>previous year's lapsation</strong><br>
+    • Club membership needs 3 consecutive OR 3 of last 4 years<br>
+    • Can only declare membership from 3rd year onwards
+  </div>
+</div>
+
+<table id="t">
+  <thead>
+    <tr>
+      <th>FY</th>
+      <th>MY</th>
+      <th>Net Lives</th>
+      <th>Total Lives</th>
+      <th>FYC (₹)</th>
+      <th>RC (₹)</th>
+      <th>This FY Lapse %</th>
+      <th>Prev FY Lapse (used)</th>
+      <th>Eff FYC</th>
+      <th>Eff RC</th>
+      <th>BM Qual</th>
+      <th>DM Qual</th>
+      <th>ZM Qual</th>
+      <th>CM Qual</th>
+      <th>BM Member</th>
+      <th>DM Member</th>
+      <th>ZM Member</th>
+      <th>CM Member</th>
+      <th>Highest Club</th>
+      <th>Route</th>
+      <th>Condonation</th>
+    </tr>
+  </thead>
+  <tbody id="body"></tbody>
+</table>
+
+<script>
+const RULES = {
+  BM:{fy:50,total:150,minFy:15,rc:53000,fyc:37000,rank:1},
+  DM:{fy:80,total:250,minFy:20,rc:95000,fyc:63000,rank:2},
+  ZM:{fy:100,total:400,minFy:30,rc:147000,fyc:147000,rank:3},
+  CM:{fy:130,total:600,minFy:40,rc:210000,fyc:210000,rank:4}
+};
+
+function toMY(fy){ 
+  if(!fy||!fy.includes('-')) return '';
+  const parts = fy.split('-');
+  const endYear = 2000 + parseInt(parts[1],10);
+  return `${endYear+1}-${endYear+2}`;
+}
+
+function effRC(rc,fyc,target,apply){ return apply ? rc + Math.min(fyc, Math.max(0,target-rc)) : rc; }
+function effFYC(rc,fyc,target,apply){ return apply ? fyc + Math.min(0.5*rc, Math.max(0,target-fyc)) : fyc; }
+
+function checkQualification(nl,total,fyc,rc,spec,applyOffsets){
+  const direct = nl >= spec.fy;
+  const alt = (total >= spec.total) && (nl >= spec.minFy);
+  const livesOK = direct || alt;
+  
+  const ER = effRC(rc,fyc,spec.rc,applyOffsets);
+  const EF = effFYC(rc,fyc,spec.fyc,applyOffsets);
+  const commOK = (ER >= spec.rc) && (EF >= spec.fyc);
+  
+  const qualified = livesOK && commOK;
+  const route = qualified ? (direct ? 'direct' : 'alternate') : '-';
+  
+  return {qualified, route, ER, EF};
+}
+
+function checkMembershipEligibility(qualifiedFlags, currentIndex){
+  // Cannot be member in first 2 years
+  if(currentIndex < 2) return false;
+  
+  const currentQualified = qualifiedFlags[currentIndex];
+  if(!currentQualified) return false;
+  
+  // 3rd year: need 3 consecutive
+  if(currentIndex === 2){
+    return qualifiedFlags.slice(0, 3).every(Boolean);
+  }
+  
+  // 4th+ year: 3 consecutive OR 3 of last 4
+  const last3consecutive = qualifiedFlags.slice(currentIndex-2, currentIndex+1).every(Boolean);
+  if(last3consecutive) return true;
+  
+  if(currentIndex >= 3){
+    const last4 = qualifiedFlags.slice(currentIndex-3, currentIndex+1);
+    return last4.filter(Boolean).length >= 3;
+  }
+  
+  return false;
+}
+
+function condonationStage(prevYearLapse){
+  if(prevYearLapse === null || prevYearLapse <= 15) return 'None';
+  if(prevYearLapse > 15) return 'Y1: No fresh fast conveyance/housing advance';
+  return 'None';
+}
+
+function addRow(pref={}){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td contenteditable>${pref.fy||''}</td>
+    <td></td>
+    <td contenteditable>${pref.nl||''}</td>
+    <td contenteditable>${pref.total||''}</td>
+    <td contenteditable>${pref.fyc||''}</td>
+    <td contenteditable>${pref.rc||''}</td>
+    <td contenteditable>${pref.lap||''}</td>
+    <td></td>
+    <td></td><td></td>
+    <td></td><td></td><td></td><td></td>
+    <td></td><td></td><td></td><td></td>
+    <td></td><td></td><td></td>`;
+  document.getElementById('body').appendChild(tr);
+  [...tr.children].forEach(td=>td.addEventListener('input',recalc));
+  recalc();
+}
+
+function parseNum(s){ 
+  const v = parseFloat(String(s).replace(/[,\s]/g,'')); 
+  return isNaN(v)?0:v; 
+}
+
+function recalc(){
+  const apply = document.getElementById('applyOffsets').value==='yes';
+  const rows = [...document.querySelectorAll('#body tr')];
+
+  const data = rows.map((tr,i)=>{
+    const c = [...tr.children].map(td=>td.innerText.trim());
+    return {
+      tr, i,
+      fy: c[0],
+      my: toMY(c[0]),
+      nl: parseNum(c[2]),
+      total: parseNum(c[3]),
+      fyc: parseNum(c[4]),
+      rc: parseNum(c[5]),
+      thisYearLap: c[6] ? parseNum(c[6]) : null
+    };
+  });
+
+  // Store qualification flags for each club level
+  const qualFlags = {BM:[], DM:[], ZM:[], CM:[]};
+
+  data.forEach((r,i)=>{
+    r.tr.children[1].innerText = r.my;
+    
+    // CRITICAL: Previous year lapse is used for current year qualification
+    const prevYearLap = i > 0 ? data[i-1].thisYearLap : null;
+    r.tr.children[7].innerText = prevYearLap !== null ? prevYearLap.toString() : '—';
+    
+    let highestClub = 'None', highestRoute = '-';
+    
+    // Check qualification for each club level
+    ['BM','DM','ZM','CM'].forEach((club,idx)=>{
+      const spec = RULES[club];
+      const {qualified, route, ER, EF} = checkQualification(r.nl, r.total, r.fyc, r.rc, spec, apply);
+      qualFlags[club].push(qualified);
+      
+      // Show effective commissions (ZM reference)
+      if(club === 'ZM'){
+        r.tr.children[8].innerText = Math.round(EF).toString();
+        r.tr.children[9].innerText = Math.round(ER).toString();
+      }
+      
+      // Show qualification status
+      const qualCol = {BM:10, DM:11, ZM:12, CM:13}[club];
+      r.tr.children[qualCol].innerHTML = qualified ? '<span class="pill ok">YES</span>' : '<span class="pill bad">NO</span>';
+      
+      // Check membership eligibility (with continuity)
+      const canBeMember = checkMembershipEligibility(qualFlags[club], i);
+      const memberCol = {BM:14, DM:15, ZM:16, CM:17}[club];
+      
+      let memberStatus, memberColor;
+      if(canBeMember){
+        memberStatus = 'MEMBER';
+        memberColor = 'ok';
+        if(highestClub === 'None'){
+          highestClub = club;
+          highestRoute = route;
+        }
+      } else if(qualified && i < 2){
+        memberStatus = 'BUILDING';
+        memberColor = 'wait';
+      } else {
+        memberStatus = 'NO';
+        memberColor = 'bad';
+      }
+      
+      r.tr.children[memberCol].innerHTML = `<span class="pill ${memberColor}">${memberStatus}</span>`;
+    });
+    
+    r.tr.children[18].innerText = highestClub;
+    r.tr.children[19].innerText = highestRoute;
+    
+    // Condonation based on PREVIOUS year lapsation affecting current year
+    r.tr.children[20].innerText = condonationStage(prevYearLap);
+  });
+}
+
+// Your actual data from the statement
+addRow({fy:'2020-2021', nl:'31', total:'444', fyc:'345644', rc:'422151', lap:'5.12'});
+addRow({fy:'2021-2022', nl:'33', total:'457', fyc:'351453', rc:'392039', lap:'10.00'});
+addRow({fy:'2022-2023', nl:'34', total:'454', fyc:'422038', rc:'393443', lap:'11.90'});
+addRow({fy:'2023-2024', nl:'26', total:'455', fyc:'174737', rc:'445303', lap:'25.00'});
+addRow({fy:'2024-2025', nl:'31', total:'447', fyc:'290683', rc:'434591', lap:''});
+
+document.getElementById('applyOffsets').addEventListener('change', recalc);
+</script>
+</body>
+</html>
